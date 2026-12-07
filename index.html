@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a0a0e" />
+  <meta name="description" content="IB News Studio - Professional mobile news camera" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+
+  <title>IB News - Studio Camera</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { background: #0a0a0e; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 10px; }
+    .header { width: 100%; max-width: 720px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    h2 { font-size: 17px; color: #ff3b3b; letter-spacing: 0.5px; }
+    .ratio-btn { background: #222230; color: #ffd100; border: 1px solid #444; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer; }
+    .canvas-wrap { width: 100%; max-width: 720px; border: 2px solid #2a2a35; border-radius: 10px; overflow: hidden; background: #000; display: flex; justify-content: center; }
+    canvas { width: 100%; max-height: 62vh; object-fit: contain; display: block; }
+    .controls { width: 100%; max-width: 720px; margin-top: 10px; display: flex; flex-direction: column; gap: 9px; background: #15151e; padding: 12px; border-radius: 10px; }
+    .input-group { display: flex; flex-direction: column; gap: 4px; }
+    label { font-size: 11px; color: #aaa; }
+    input { width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #333; background: #0d0d13; color: #fff; font-size: 13px; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button.action-btn { flex: 1; min-width: 105px; padding: 12px; border: none; border-radius: 8px; font-weight: bold; font-size: 13px; cursor: pointer; }
+    .btn-switch { background: #2c2c3a; color: #fff; }
+    .btn-rec { background: #e60000; color: #fff; }
+    .btn-stop { background: #444; color: #fff; display: none; }
+    .btn-save { background: #00a859; color: #fff; display: none; width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; text-align: center; }
+    video#sourceVideo { display: none; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h2>IB NEWS STUDIO</h2>
+    <button class="ratio-btn" id="ratioToggleBtn">Mode: 16:9 (YouTube)</button>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="newsCanvas" width="1280" height="720"></canvas>
+  </div>
+
+  <video id="sourceVideo" autoplay playsinline muted></video>
+
+  <div class="controls">
+    <div class="input-group">
+      <label>Breaking Headline (Main Banner)</label>
+      <input type="text" id="headlineInput" value="BREAKING NEWS: LIVE REPORT FROM GROUND ZERO" />
+    </div>
+    <div class="input-group">
+      <label>Bottom Scrolling Ticker</label>
+      <input type="text" id="tickerInput" value="IB News-e chokh rakhun sobcheye druto ar nirbhul khoborer jnne...   ***   Live updates cholche..." />
+    </div>
+    <div class="btn-row">
+      <button class="action-btn btn-switch" id="switchCamBtn">Switch Camera</button>
+      <button class="action-btn btn-rec" id="startRecBtn">Start Recording</button>
+      <button class="action-btn btn-stop" id="stopRecBtn">Stop Recording</button>
+    </div>
+    <button id="saveVideoBtn" class="btn-save">Save / Share Recorded Video</button>
+  </div>
+
+  <script>
+    const video = document.getElementById('sourceVideo');
+    const canvas = document.getElementById('newsCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const headlineInput = document.getElementById('headlineInput');
+    const tickerInput = document.getElementById('tickerInput');
+    const ratioToggleBtn = document.getElementById('ratioToggleBtn');
+    const switchCamBtn = document.getElementById('switchCamBtn');
+    const startRecBtn = document.getElementById('startRecBtn');
+    const stopRecBtn = document.getElementById('stopRecBtn');
+    const saveVideoBtn = document.getElementById('saveVideoBtn');
+
+    let currentStream = null;
+    let facingMode = 'environment';
+    let isVertical = false;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let lastRecordedBlob = null;
+    let isRecording = false;
+    let recSeconds = 0;
+    let timerInterval = null;
+    let tickerX = canvas.width;
+
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: true
+        });
+        video.srcObject = currentStream;
+      } catch (err) {
+        alert("Camera/Mic permission allow korun: " + err.message);
+      }
+    }
+
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function drawCoverVideo() {
+      if (video.readyState < 2) {
+        ctx.fillStyle = "#111";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const scale = Math.max(cw / vw, ch / vh);
+      const nw = vw * scale;
+      const nh = vh * scale;
+      const nx = (cw - nw) / 2;
+      const ny = (ch - nh) / 2;
+      ctx.drawImage(video, nx, ny, nw, nh);
+    }
+
+    function drawOverlay() {
+      drawCoverVideo();
+
+      const W = canvas.width;
+      const H = canvas.height;
+      const pad = isVertical ? 24 : 35;
+
+      // 1. Top-Left: IB NEWS Logo
+      ctx.fillStyle = "#d90429";
+      ctx.fillRect(pad, 28, 165, 52);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 28px Arial";
+      ctx.fillText("IB", pad + 16, 63);
+      ctx.fillStyle = "#ffd100";
+      ctx.fillText("NEWS", pad + 54, 63);
+
+      // 2. Top-Right: LIVE / REC Badge
+      ctx.fillStyle = isRecording ? "#e60000" : "rgba(0,0,0,0.78)";
+      ctx.fillRect(W - pad - 165, 28, 165, 42);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 19px Arial";
+      const statusText = isRecording ? `● REC ${formatTime(recSeconds)}` : "● LIVE";
+      ctx.fillText(statusText, W - pad - 150, 55);
+
+      // 3. Lower-Third Breaking News Banner
+      const bannerH = isVertical ? 56 : 62;
+      const bannerY = H - (isVertical ? 120 : 130);
+
+      ctx.fillStyle = "#d90429";
+      ctx.fillRect(pad, bannerY - 34, 200, 34);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 18px Arial";
+      ctx.fillText("BREAKING NEWS", pad + 14, bannerY - 10);
+
+      ctx.fillStyle = "rgba(15, 20, 35, 0.92)";
+      ctx.fillRect(pad, bannerY, W - pad * 2, bannerH);
+      ctx.fillStyle = "#ffd100";
+      ctx.fillRect(pad, bannerY, 9, bannerH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = isVertical ? "bold 21px Arial" : "bold 26px Arial";
+      ctx.fillText(headlineInput.value.toUpperCase(), pad + 22, bannerY + (bannerH / 2) + 8);
+
+      // 4. Bottom Scrolling Ticker
+      const tickerH = 50;
+      const tickerY = H - tickerH;
+      ctx.fillStyle = "#b80000";
+      ctx.fillRect(0, tickerY, W, tickerH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 22px Arial";
+      const tickerText = tickerInput.value;
+      ctx.fillText(tickerText, tickerX, tickerY + 33);
+
+      tickerX -= 3;
+      const textWidth = ctx.measureText(tickerText).width;
+      if (tickerX < -textWidth) {
+        tickerX = W;
+      }
+
+      requestAnimationFrame(drawOverlay);
+    }
+
+    ratioToggleBtn.addEventListener('click', () => {
+      if (isRecording) return alert("Recording stop kore mode change korun!");
+      isVertical = !isVertical;
+      if (isVertical) {
+        canvas.width = 720;
+        canvas.height = 1280;
+        ratioToggleBtn.textContent = "Mode: 9:16 (Reels/Shorts)";
+      } else {
+        canvas.width = 1280;
+        canvas.height = 720;
+        ratioToggleBtn.textContent = "Mode: 16:9 (YouTube)";
+      }
+      tickerX = canvas.width;
+    });
+
+    switchCamBtn.addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    });
+
+    startRecBtn.addEventListener('click', () => {
+      if (!currentStream) return;
+      recordedChunks = [];
+      lastRecordedBlob = null;
+      saveVideoBtn.style.display = 'none';
+
+      const canvasStream = canvas.captureStream(30);
+      const audioTracks = currentStream.getAudioTracks();
+      if (audioTracks.length > 0) {
+        canvasStream.addTrack(audioTracks[0]);
+      }
+
+      const mimeType = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      mediaRecorder = new MediaRecorder(canvasStream, { mimeType });
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        lastRecordedBlob = new Blob(recordedChunks, { type: mimeType });
+        saveVideoBtn.style.display = 'block';
+      };
+
+      mediaRecorder.start();
+      isRecording = true;
+      recSeconds = 0;
+      timerInterval = setInterval(() => recSeconds++, 1000);
+
+      startRecBtn.style.display = 'none';
+      stopRecBtn.style.display = 'block';
+    });
+
+    stopRecBtn.addEventListener('click', () => {
+      if (mediaRecorder && isRecording) {
+        mediaRecorder.stop();
+        isRecording = false;
+        clearInterval(timerInterval);
+        stopRecBtn.style.display = 'none';
+        startRecBtn.style.display = 'block';
+      }
+    });
+
+    saveVideoBtn.addEventListener('click', async () => {
+      if (!lastRecordedBlob) return;
+      const ext = lastRecordedBlob.type.includes('mp4') ? 'mp4' : 'webm';
+      const fileName = `IB_News_${Date.now()}.${ext}`;
+      const file = new File([lastRecordedBlob], fileName, { type: lastRecordedBlob.type });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: 'IB News Video' });
+          return;
+        } catch (e) {}
+      }
+
+      const url = URL.createObjectURL(lastRecordedBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    startCamera();
+    drawOverlay();
+
+    // Register the offline app shell. Camera access still requires HTTPS and permission.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(console.error));
+    }
+  </script>
+</body>
+</html>

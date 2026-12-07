@@ -1,0 +1,20 @@
+IB NEWS STUDIO — PWA package
+
+Files:
+- index.html: based on your uploaded IB News Studio camera page
+- manifest.webmanifest: installable app metadata
+- sw.js: caches the app shell for faster/offline loading
+- icons/: IB News app icons
+
+Publish:
+1. Create a free GitHub account and a PUBLIC repository named ib-news-studio.
+2. Upload all files and folders from this ZIP to the repository root (not the ZIP itself).
+3. In repository Settings > Pages, choose Deploy from a branch, branch main, folder /(root), then Save.
+4. Wait for the published HTTPS URL shown in Settings > Pages.
+5. Open that URL in Chrome on Android. Tap ⋮ > Install app (or Add to Home screen).
+
+Important:
+- Camera/microphone require HTTPS and user permission. GitHub Pages supplies HTTPS.
+- The app shell can be cached, but live camera recording requires a supported browser/device.
+- This package is the Web App/PWA source, not an APK.
+- APK packaging is a separate next step after the PWA is published and tested.
